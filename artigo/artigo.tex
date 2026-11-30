@@ -1,0 +1,824 @@
+\documentclass[12pt]{article}
+
+% Modelo de artigo da SBC: coloque sbc-template.sty e sbc.bst (do pacote
+% oficial da SBC ou do modelo "SBC Conferences" do Overleaf) nesta pasta.
+\usepackage{sbc-template}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazil]{babel}
+\usepackage{graphicx,url}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\usetikzlibrary{babel}
+\pgfplotsset{compat=1.16}
+
+\sloppy
+
+% Espaço reservado para figuras que serão inseridas depois.
+% Uso: \espacofigura{altura}{descrição do que deve ser colocado}
+\newcommand{\espacofigura}[2]{%
+  \fbox{\parbox[c][#1][c]{0.92\linewidth}{\centering\small\itshape #2}}}
+
+\newcommand{\scer}{\textit{Saccharomyces cerevisiae}}
+\newcommand{\scerv}{\textit{S.~cerevisiae}}
+
+\title{Detecção de Comunidades na Rede de Interações Físicas de Proteínas
+de \textit{Saccharomyces cerevisiae} com o Algoritmo de Girvan--Newman}
+
+% TODO: substituir pelos nomes, instituição e e-mails dos autores.
+\author{Autor 1\inst{1}, Autor 2\inst{1}}
+
+\address{Instituição -- Departamento\\
+  Endereço -- Cidade -- UF -- Brasil
+  \email{\{autor1,autor2\}@instituicao.br}
+}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+  Protein--protein interaction (PPI) networks are organized into densely
+  connected groups that often correspond to protein complexes and functional
+  modules. This work applies the Girvan--Newman algorithm, which iteratively
+  removes the edges with the highest betweenness centrality, to the physical
+  interaction network of the yeast \textit{Saccharomyces cerevisiae} obtained
+  from STRING v12.5. Restricted to the highest-confidence interactions
+  (combined score $\geq 990$), the network has 3,103 proteins and 13,051
+  interactions. The partition of maximum modularity ($Q = 0.872$) contains
+  270 communities that keep 93.9\% of the interactions inside groups. The
+  largest communities match well-known cellular machines, such as the
+  small-subunit processome, the spliceosome, the proteasome and the
+  kinetochore.
+\end{abstract}
+
+\begin{resumo}
+  Redes de interação proteína--proteína (PPI) se organizam em grupos
+  densamente conectados, que frequentemente correspondem a complexos
+  proteicos e módulos funcionais. Este trabalho aplica o algoritmo de
+  Girvan--Newman, que remove iterativamente as arestas de maior centralidade
+  de intermediação, à rede de interações físicas da levedura
+  \textit{Saccharomyces cerevisiae} obtida no STRING v12.5. Restrita às
+  interações de maior confiança (\textit{combined score} $\geq 990$), a rede
+  possui 3.103 proteínas e 13.051 interações. A partição de modularidade
+  máxima ($Q = 0{,}872$) contém 270 comunidades, que mantêm 93,9\% das
+  interações dentro dos grupos. As maiores comunidades correspondem a
+  maquinarias celulares conhecidas, como o processomo da subunidade menor
+  do ribossomo, o spliceossomo, o proteassomo e o cinetócoro.
+\end{resumo}
+
+% =====================================================================
+\section{O problema e suas aplicações}
+% =====================================================================
+
+\subsection{Redes de Interação Biológica}
+
+Redes de Interação Biológica (RIB) são representações em forma de grafo das
+relações entre componentes moleculares de uma célula, como genes, proteínas
+e metabólitos. Em vez de estudar cada molécula isoladamente, essa abordagem
+considera o conjunto de relações entre elas, o que permite investigar
+propriedades que só aparecem no nível do sistema, como a existência de
+proteínas centrais e de grupos fortemente interligados
+\cite{girvan2002community}.
+
+Nas redes de interação proteína--proteína (\textit{protein--protein
+interaction}, PPI), cada proteína é representada por um nó (vértice) e cada
+interação entre duas proteínas é representada por uma aresta. As interações
+podem ser físicas, quando as proteínas se ligam diretamente ou fazem parte
+de um mesmo complexo, ou funcionais, quando atuam em um mesmo processo sem
+necessariamente se tocarem. Bancos de dados como o STRING reúnem essas
+evidências a partir de experimentos, predições computacionais e
+conhecimento previamente curado, e atribuem a cada interação um escore de
+confiança \cite{szklarczyk2025string}.
+
+As redes PPI são importantes para compreender processos celulares porque
+quase nenhuma função da célula é executada por uma proteína isolada:
+síntese de proteínas, replicação e reparo do DNA, transporte de vesículas e
+controle do ciclo celular dependem de conjuntos de proteínas que interagem
+de forma coordenada. Analisar a estrutura dessas redes ajuda a identificar
+quais proteínas atuam juntas, quais ocupam posições centrais e como os
+processos celulares se conectam entre si
+\cite{szklarczyk2025string,girvan2002community}.
+
+\subsection{Contextualização do problema}
+
+A levedura \scer{} é um fungo unicelular eucarioto, usado historicamente na
+produção de pão e de bebidas fermentadas, e um dos organismos-modelo mais
+estudados da biologia. Seu cultivo é simples e rápido, sua genética é
+facilmente manipulável e grande parte de suas vias celulares é conservada
+em eucariotos superiores, incluindo o ser humano. Por isso, a levedura foi
+pioneira no desenvolvimento da genômica funcional e da biologia de sistemas,
+e continua contribuindo de forma desproporcional para o conhecimento
+organizado sobre a biologia dos eucariotos \cite{botstein2011yeast}.
+
+O estudo das interações entre as proteínas de \scerv{} é especialmente
+relevante porque a levedura foi o organismo pioneiro em abordagens de
+larga escala, como a genômica funcional e a biologia de sistemas
+\cite{botstein2011yeast}, o que torna sua rede PPI uma das mais bem
+caracterizadas. Além disso, a posição de uma proteína na rede pode sugerir
+o processo do qual ela participa, o que é útil para estudar proteínas ainda
+pouco caracterizadas.
+
+As interações proteicas não se distribuem de maneira uniforme. Proteínas que
+formam um mesmo complexo, como as subunidades do proteassomo ou da RNA
+polimerase, interagem muito entre si e pouco com o restante da rede. Em uma
+escala maior, complexos que participam de um mesmo processo, como as várias
+etapas da biogênese do ribossomo, também se conectam com mais frequência,
+formando módulos funcionais. Essa organização em grupos densos com poucas
+ligações entre eles é o que se chama de estrutura de comunidades
+\cite{girvan2002community}.
+
+O problema abordado neste trabalho é, portanto, \textbf{identificar
+comunidades na rede de interações físicas de proteínas de \scerv{}}, isto é,
+particionar o conjunto de proteínas em grupos de modo que existam muitas
+interações dentro de cada grupo e poucas entre grupos diferentes, e
+verificar se esses grupos correspondem a complexos e processos celulares
+conhecidos.
+
+\subsection{Aplicações}
+
+A identificação de comunidades em redes PPI tem diversas aplicações:
+
+\begin{itemize}
+  \item \textbf{Identificação de complexos proteicos:} como as subunidades de
+    um complexo interagem densamente entre si, comunidades pequenas e densas
+    tendem a corresponder a complexos estáveis, o que permite propor
+    complexos a partir apenas da topologia da rede
+    \cite{girvan2002community}.
+  \item \textbf{Compreensão de processos celulares:} comunidades maiores
+    reúnem complexos que atuam em uma mesma via, revelando como um processo
+    (por exemplo, a montagem do ribossomo) é dividido em módulos e como esses
+    módulos se conectam \cite{szklarczyk2025string}.
+  \item \textbf{Investigação de proteínas com funções relacionadas:} uma
+    proteína de função desconhecida que pertence a uma comunidade
+    funcionalmente coerente provavelmente participa do mesmo processo,
+    princípio conhecido como ``culpa por associação''. Isso ajuda a
+    priorizar experimentos em organismos-modelo como a levedura, cujos genes
+    são estudados para compreender a biologia dos eucariotos
+    \cite{botstein2011yeast}.
+  \item \textbf{Estudo da organização funcional das redes biológicas:} a
+    quantidade, o tamanho e a forma de conexão das comunidades descrevem a
+    organização modular da célula e permitem comparar essa organização entre
+    organismos e entre condições \cite{girvan2002community}.
+\end{itemize}
+
+% =====================================================================
+\section{Técnica utilizada na solução}
+% =====================================================================
+
+\subsection{Representação da rede biológica como grafo}
+
+A rede é representada por um grafo simples $G = (V, E)$, com $n = |V|$
+vértices e $m = |E|$ arestas, em que:
+
+\begin{itemize}
+  \item \textbf{Vértices} ($V$): proteínas de \scer{}, identificadas pelo
+    código do STRING, formado pelo identificador taxonômico e pelo nome
+    sistemático do gene (por exemplo, \texttt{4932.YBR247C}, que corresponde
+    à proteína ENP1) \cite{szklarczyk2025string}.
+  \item \textbf{Arestas} ($E$): interações físicas entre duas proteínas, isto
+    é, evidências de que elas se ligam diretamente ou fazem parte de um mesmo
+    complexo \cite{szklarczyk2025string}.
+  \item \textbf{Tipo de grafo:} não direcionado, pois uma interação física é
+    simétrica: se a proteína $A$ interage com $B$, então $B$ interage com $A$.
+    Não há laços nem arestas múltiplas.
+  \item \textbf{Escores:} cada interação possui um \textit{combined score}
+    entre 0 e 1000, que combina as evidências disponíveis e estima a
+    confiança de que a interação é real \cite{szklarczyk2025string}. Neste
+    trabalho, o escore é guardado como atributo da aresta e é usado para
+    filtrar a rede (Seção~\ref{sec:preprocessamento}), mas não como peso no
+    algoritmo.
+\end{itemize}
+
+\subsection{Algoritmo Girvan--Newman}
+
+\textbf{Detecção de comunidades.} Uma comunidade é um subconjunto de
+vértices com muitas arestas entre si e relativamente poucas arestas para o
+restante do grafo. Detectar comunidades consiste em encontrar uma partição
+de $V$ que evidencie essa estrutura. O algoritmo de Girvan--Newman resolve o
+problema de forma divisiva: em vez de agrupar vértices semelhantes, ele parte
+do grafo completo e remove as arestas que ligam grupos diferentes, até que
+esses grupos se separem \cite{girvan2002community}.
+
+\textbf{Centralidade de intermediação das arestas.} Para identificar as
+arestas que ligam comunidades, o algoritmo usa a centralidade de
+intermediação (\textit{edge betweenness}), definida para uma aresta $e$ como
+\begin{equation}
+  B(e) = \sum_{\{s,t\} \subseteq V,\, s \neq t} \frac{\sigma_{st}(e)}{\sigma_{st}},
+  \label{eq:betweenness}
+\end{equation}
+em que $\sigma_{st}$ é o número de caminhos mínimos entre $s$ e $t$ e
+$\sigma_{st}(e)$ é o número desses caminhos que passam por $e$
+\cite{girvan2002community}. Quando duas comunidades estão ligadas por poucas
+arestas, todos os caminhos mínimos entre os vértices de uma e os da outra
+precisam passar por elas, o que faz com que essas arestas tenham
+intermediação alta. Arestas internas a uma comunidade, ao contrário, dividem
+os caminhos com muitas alternativas e têm intermediação baixa
+(Figura~\ref{fig:intermediacao}). A intermediação de todas as arestas pode
+ser calculada em tempo $O(nm)$ com o algoritmo de Brandes, que faz uma busca
+em largura a partir de cada vértice e acumula as contribuições dos caminhos
+mínimos em ordem reversa \cite{brandes2001faster}.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[
+      no/.style={circle, draw, fill=gray!25, minimum size=6mm, inner sep=0pt},
+      aresta/.style={thick, gray!70}]
+    % Comunidade A
+    \node[no] (a1) at (0,0) {};
+    \node[no] (a2) at (1.2,0.7) {};
+    \node[no] (a3) at (1.2,-0.7) {};
+    \node[no] (a4) at (2.2,0) {};
+    \node[no] (a5) at (0.2,1.3) {};
+    % Comunidade B
+    \node[no] (b1) at (4.8,0) {};
+    \node[no] (b2) at (5.8,0.7) {};
+    \node[no] (b3) at (5.8,-0.7) {};
+    \node[no] (b4) at (7,0) {};
+    \node[no] (b5) at (6.8,1.3) {};
+    \foreach \origem/\destino in {a1/a2,a1/a3,a2/a3,a2/a4,a3/a4,a1/a5,a2/a5,
+                                  b1/b2,b1/b3,b2/b3,b2/b4,b3/b4,b4/b5,b2/b5}
+      \draw[aresta] (\origem) -- (\destino);
+    \draw[line width=2.2pt, red!75!black] (a4) -- (b1)
+      node[midway, above=2pt, text=red!75!black, font=\small] {$B(e)$ alta};
+    \node[font=\small] at (1.1,-1.5) {Comunidade 1};
+    \node[font=\small] at (5.9,-1.5) {Comunidade 2};
+  \end{tikzpicture}
+  \caption{Duas comunidades ligadas por uma única aresta. Todos os caminhos
+    mínimos entre vértices de comunidades diferentes passam por ela, o que lhe
+    dá a maior intermediação do grafo; sua remoção separa as comunidades.}
+  \label{fig:intermediacao}
+\end{figure}
+
+\textbf{Remoção iterativa e recálculo das centralidades.} O algoritmo
+repete os seguintes passos até que não restem arestas
+\cite{girvan2002community}:
+\begin{enumerate}
+  \item calcular a intermediação $B(e)$ de todas as arestas;
+  \item remover a aresta de maior intermediação;
+  \item recalcular a intermediação das arestas afetadas pela remoção;
+  \item voltar ao passo 2.
+\end{enumerate}
+O recálculo após cada remoção é a característica central do método: quando
+uma aresta entre comunidades é removida, os caminhos que passavam por ela
+são redistribuídos, e outra aresta entre as mesmas comunidades passa a
+concentrá-los. Calcular as centralidades uma única vez e remover várias
+arestas de acordo com esse cálculo deixaria de detectar essas arestas
+\cite{girvan2002community,newman2004finding}. O custo total é $O(m^2 n)$,
+pois o cálculo $O(nm)$ é repetido para cada uma das $m$ arestas
+\cite{girvan2002community}.
+
+\textbf{Formação de comunidades.} À medida que as arestas são removidas, o
+grafo se fragmenta. Os componentes conexos do grafo em cada momento são as
+comunidades, e cada vez que uma remoção aumenta o número de componentes
+ocorre uma divisão. A sequência de divisões forma uma hierarquia
+(dendrograma), que vai do grafo original até a situação em que cada vértice
+está isolado \cite{girvan2002community}.
+
+\subsection{Aplicação do algoritmo ao problema}
+\label{sec:aplicacao}
+
+Na rede PPI de \scerv{}, espera-se que as subunidades de um mesmo complexo
+proteico e os complexos de um mesmo processo formem regiões densas, ligadas
+a outras regiões por poucas interações, por exemplo, uma proteína que
+participa de dois processos ou um fator que transporta componentes entre
+eles. Essas interações de ligação concentram os caminhos mínimos entre
+grupos de proteínas e, portanto, têm intermediação elevada. O algoritmo de
+Girvan--Newman as remove primeiro, revelando gradualmente os complexos e
+módulos funcionais como componentes conexos separados
+\cite{girvan2002community}.
+
+Como o algoritmo produz uma hierarquia completa de partições, é preciso um
+critério para escolher qual divisão apresentar como resultado. Neste
+trabalho, o algoritmo é executado até a remoção de todas as arestas, e
+escolhe-se a partição de maior \textbf{modularidade} $Q$, medida proposta
+para avaliar a qualidade de uma divisão em comunidades
+\cite{newman2004finding}:
+\begin{equation}
+  Q = \sum_{c} \left[ \frac{\ell_c}{m} - \left( \frac{d_c}{2m} \right)^2 \right],
+  \label{eq:modularidade}
+\end{equation}
+em que, para cada comunidade $c$, $\ell_c$ é o número de arestas internas a
+$c$ e $d_c$ é a soma dos graus de seus vértices no grafo original. O
+primeiro termo é a fração das arestas que ficam dentro das comunidades, e o
+segundo é a fração esperada se as arestas fossem distribuídas ao acaso,
+preservando os graus. Valores de $Q$ acima de aproximadamente 0,3 indicam
+estrutura de comunidades significativa \cite{newman2004finding}. Assim, a
+divisão apresentada é aquela em que as interações estão mais concentradas
+dentro dos grupos do que o acaso explicaria. As demais partições da
+hierarquia continuam disponíveis para análise em escalas mais grossas ou
+mais finas.
+
+% =====================================================================
+\section{Solução implementada}
+% =====================================================================
+
+\subsection{Obtenção do conjunto de dados}
+
+Os dados foram obtidos no banco de dados STRING \cite{szklarczyk2025string},
+que integra informações de interação proteína--proteína de milhares de
+organismos \cite{string2026organisms}:
+
+\begin{itemize}
+  \item \textbf{Fonte:} STRING, disponível em \url{https://string-db.org}
+    \cite{szklarczyk2025string}.
+  \item \textbf{Organismo:} \scer{} (levedura).
+  \item \textbf{Identificador taxonômico:} 4932 \cite{string2026organisms}.
+  \item \textbf{Versão do banco:} 12.5 \cite{szklarczyk2025string}.
+  \item \textbf{Arquivo utilizado:}
+    \texttt{4932.protein.physical.links.v12.5.txt.gz}, que contém a
+    sub-rede de interações físicas do organismo.
+  \item \textbf{Data de obtenção:} 28 de novembro de 2026. % TODO: confirmar a data do download.
+  \item \textbf{Licença:} os dados do STRING são distribuídos sob a licença
+    \textit{Creative Commons Attribution 4.0} (CC BY 4.0), que permite o uso
+    e a redistribuição mediante citação da fonte.
+\end{itemize}
+
+O arquivo é um texto comprimido com três colunas separadas por espaço:
+\texttt{protein1}, \texttt{protein2} e \texttt{combined\_score}. Ele contém
+354.748 registros envolvendo 5.801 proteínas, com escores entre 150 e 999.
+Cada interação aparece duas vezes, uma em cada sentido ($A$--$B$ e
+$B$--$A$).
+
+\subsection{Pré-processamento e construção da rede}
+\label{sec:preprocessamento}
+
+O arquivo foi transformado em grafo pelos seguintes passos:
+
+\begin{enumerate}
+  \item \textbf{Leitura:} o arquivo comprimido é lido diretamente, sem
+    descompactação prévia, e são verificadas a presença das três colunas e a
+    validade dos escores (valores entre 0 e 1000).
+  \item \textbf{Filtragem por confiança:} são mantidas apenas as interações
+    com \textit{combined score} maior ou igual a um limiar. O valor adotado,
+    990, é justificado a seguir.
+  \item \textbf{Tratamento de duplicatas:} cada par é colocado em forma
+    canônica (o menor identificador primeiro), de modo que $A$--$B$ e
+    $B$--$A$ se tornem o mesmo par. Pares repetidos são consolidados em uma
+    única interação, mantendo o maior escore.
+  \item \textbf{Identificação das proteínas:} o conjunto de vértices é
+    formado pelas proteínas que aparecem em pelo menos uma interação após o
+    filtro. Proteínas sem nenhuma interação acima do limiar não entram na
+    rede.
+  \item \textbf{Construção do grafo:} é criado um grafo não direcionado e
+    simples, com o escore guardado como atributo de cada aresta.
+\end{enumerate}
+
+\textbf{Escolha do limiar.} A primeira tentativa foi usar o conjunto inteiro
+(escore $\geq 150$). Porém, o custo $O(m^2 n)$ do Girvan--Newman cresce
+muito rapidamente com o número de interações, e a rede de levedura é densa: a
+Tabela~\ref{tab:filtros} mostra que, mesmo com escore $\geq 700$, ela tem
+61.691 interações, mais de quatro vezes o tamanho da rede com escore
+$\geq 990$, cuja execução já leva cerca de meio minuto. Com escore
+$\geq 950$, a rede tem 20.003 interações e a execução leva 2,2 minutos. O
+limiar de 990 foi adotado por manter a execução viável e por restringir a
+análise às interações de maior confiança \cite{szklarczyk2025string}. A
+mediana dos escores do arquivo é 457, e as 13.051 interações mantidas
+(7,4\% das 177.374 interações únicas) têm escore médio de 997,7.
+
+\begin{table}[ht]
+  \centering
+  \caption{Tamanho da rede de \scerv{} para diferentes limiares de
+    \textit{combined score} e tempo de execução do Girvan--Newman.}
+  \label{tab:filtros}
+  \small
+  \begin{tabular}{lrrrrr}
+    \toprule
+    Escore mínimo & Proteínas & Interações & Componentes & Maior componente & Tempo \\
+    \midrule
+    150 (conjunto inteiro) & 5.801 & 177.374 & 2   & 5.799 & inviável \\
+    400                    & 5.707 & 145.427 & 1   & 5.707 & inviável \\
+    700                    & 4.776 &  61.691 & 31  & 4.710 & --- \\
+    900                    & 4.087 &  36.193 & 110 & 3.805 & --- \\
+    950                    & 3.582 &  20.003 & 134 & 3.216 & 134,5 s \\
+    \textbf{990}           & \textbf{3.103} & \textbf{13.051} & \textbf{198} & \textbf{2.424} & \textbf{$\approx$ 32 s} \\
+    \bottomrule
+  \end{tabular}
+
+  \smallskip
+  {\footnotesize ---: não medido. Tempos em um processador AMD Ryzen 5 2600
+  (6 núcleos, 12 \textit{threads}) com 24 GB de memória.}
+\end{table}
+
+\textbf{Rede ponderada ou não ponderada.} Durante a execução do algoritmo, a
+rede é tratada como \textbf{não ponderada}, como na formulação original do
+Girvan--Newman \cite{girvan2002community}. O escore de confiança não mede a
+``força'' ou a ``distância'' de uma interação, e sim a probabilidade de ela
+existir; usá-lo como comprimento de aresta no cálculo de caminhos mínimos
+não teria interpretação biológica clara. Por isso, o escore é usado apenas
+para decidir quais interações entram na rede.
+
+\subsection{Implementação computacional}
+
+\textbf{Ferramentas.} A solução foi implementada em Python 3.11, com as
+seguintes bibliotecas: pandas 3.1, para leitura e filtragem do arquivo;
+NetworkX 3.6, para a construção do grafo, o cálculo das métricas
+topológicas e a validação; NumPy 2.4 e SciPy 1.17, para cálculos numéricos
+e de geometria do desenho; Numba 0.68, para compilar o algoritmo; e
+Streamlit 1.67, para a interface web. A visualização usa a biblioteca
+JavaScript vis-network 9.1. A biblioteca PyVis não foi utilizada: o HTML da
+visualização é gerado diretamente pela aplicação.
+
+\textbf{Codificação do Girvan--Newman.} O algoritmo foi implementado pelos
+autores, sem usar a função pronta do NetworkX, seguindo a formulação
+original \cite{girvan2002community}:
+\begin{itemize}
+  \item o grafo é convertido em listas de adjacência compactas (formato CSR),
+    com os vértices ordenados pelo identificador;
+  \item a intermediação das arestas é calculada com o algoritmo de Brandes
+    \cite{brandes2001faster} para grafos não ponderados (busca em largura a
+    partir de cada vértice);
+  \item após cada remoção, a intermediação é recalculada apenas no
+    componente conexo que continha a aresta removida. Como nenhum caminho
+    mínimo atravessa componentes diferentes, a intermediação das arestas dos
+    demais componentes não muda, e o resultado é idêntico ao do algoritmo
+    original;
+  \item em caso de empate na intermediação máxima, remove-se a aresta de
+    menor índice, o que torna o resultado reprodutível;
+  \item a modularidade (Equação~\ref{eq:modularidade}) é atualizada a cada
+    divisão, considerando apenas a comunidade que se dividiu;
+  \item o laço principal é compilado com Numba, e as buscas em largura a
+    partir de cada vértice são distribuídas entre os núcleos do processador.
+\end{itemize}
+
+A implementação foi validada por testes automatizados que a comparam, nível
+a nível, com uma versão direta do algoritmo escrita com as funções do
+NetworkX e a mesma regra de desempate, em redes clássicas. As partições e as
+modularidades obtidas são idênticas em todos os níveis. Na rede do clube de
+caratê de Zachary, exemplo usado no artigo original
+\cite{girvan2002community}, a implementação obtém modularidade máxima de 0,401, com 5 comunidades.
+
+\textbf{Armazenamento das comunidades.} Em vez de guardar uma cópia da
+partição para cada nível da hierarquia, a implementação guarda a ordem de
+remoção das arestas, a modularidade de cada nível e, para cada divisão, a
+lista dos vértices do lado menor, que recebem um novo rótulo de comunidade.
+Qualquer partição pode ser reconstruída aplicando as divisões até o nível
+desejado. As comunidades da partição escolhida podem ser exportadas como
+tabela (proteína, comunidade) em formato CSV.
+
+\textbf{Visualização.} A aplicação web permite escolher a rede, o limiar de
+confiança e o número de comunidades (corte do dendrograma, com padrão na
+modularidade máxima). No desenho, cada comunidade ocupa uma região própria:
+as proteínas de cada comunidade são posicionadas com um algoritmo de forças
+(\textit{spring layout}) e as comunidades são agrupadas como círculos que
+não se sobrepõem, mantendo próximas as comunidades que têm mais interações
+entre si. Cada comunidade recebe uma cor e um contorno, e comunidades
+vizinhas sempre recebem cores diferentes. Os pesos das arestas não são
+exibidos; o identificador de cada proteína aparece ao passar o mouse, e um
+clique em uma proteína destaca toda a sua comunidade
+(Figuras~\ref{fig:rede} e~\ref{fig:detalhe}).
+
+\subsection{Resultados e análise topológica}
+
+\subsubsection{Caracterização da rede}
+
+Com o limiar de 990, a rede de \scerv{} tem 3.103 proteínas e 13.051 interações
+físicas distribuídas em 198 componentes conexos
+(Tabela~\ref{tab:topologia}). O maior componente reúne 2.424 proteínas
+(78,1\%) e 11.993 interações; o segundo tem 102 proteínas, e os demais são
+pequenos: 126 componentes são pares isolados de proteínas e 36 são trios.
+O grau médio é 8,41, ou seja, cada proteína interage em média com cerca de
+8 outras com alta confiança.
+
+\begin{table}[ht]
+  \centering
+  \caption{Métricas topológicas da rede de interações físicas de \scerv{}
+    (escore $\geq 990$).}
+  \label{tab:topologia}
+  \begin{tabular}{lr}
+    \toprule
+    Métrica & Valor \\
+    \midrule
+    Proteínas (vértices)                         & 3.103 \\
+    Interações (arestas)                         & 13.051 \\
+    Componentes conexos                          & 198 \\
+    Maior componente (proteínas / interações)    & 2.424 / 11.993 \\
+    Grau médio                                   & 8,41 \\
+    Grau mediano                                 & 4 \\
+    Grau máximo                                  & 103 (ENP1) \\
+    Proteínas com grau 1                         & 702 (22,6\%) \\
+    Densidade                                    & 0,0027 \\
+    Coeficiente de agrupamento médio             & 0,481 \\
+    Transitividade global                        & 0,530 \\
+    Assortatividade de grau                      & 0,411 \\
+    Distância média no maior componente          & 6,37 \\
+    Diâmetro do maior componente                 & 17 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsubsection{Elementos topológicos}
+
+\textbf{Densidade.} A densidade, razão entre o número de interações e o
+número máximo possível $n(n-1)/2$, é de apenas 0,0027: cada proteína
+interage com uma fração muito pequena das demais, característica típica de
+redes biológicas esparsas.
+
+\textbf{Distribuição de graus.} A distribuição de graus é bastante
+heterogênea (Figura~\ref{fig:graus}). Enquanto a mediana é 4 e 22,6\% das
+proteínas têm uma única interação, 42 proteínas têm 50 interações ou mais.
+Essas proteínas muito conectadas (\textit{hubs}) estão listadas na
+Tabela~\ref{tab:hubs}: as dez de maior grau participam da tradução ou da
+biogênese do ribossomo, como ENP1, NOP58, PWP2, KRR1, BMS1 e UTP22,
+componentes do processomo da subunidade menor, e as proteínas ribossomais
+RPS13 e RPS5. As anotações foram obtidas no STRING
+\cite{szklarczyk2025string}. A biogênese do ribossomo envolve grandes
+complexos com dezenas de subunidades, o que explica o grau elevado dessas
+proteínas.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}
+    \begin{loglogaxis}[
+        width=0.8\linewidth, height=5.6cm,
+        xlabel={Grau $k$}, ylabel={Número de proteínas com grau $k$},
+        grid=major, grid style={gray!20},
+        mark size=1.4pt]
+      \addplot[only marks, mark=*, blue!70!black] coordinates {
+        (1,702) (2,389) (3,307) (4,202) (5,192) (6,145) (7,143) (8,92)
+        (9,85) (10,70) (11,66) (12,65) (13,64) (14,58) (15,40) (16,37)
+        (17,35) (18,34) (19,27) (20,30) (21,28) (22,11) (23,26) (24,22)
+        (25,13) (26,12) (27,9) (28,21) (29,9) (30,10) (31,10) (32,10)
+        (33,6) (34,4) (35,10) (36,9) (37,5) (38,7) (39,6) (40,5) (41,9)
+        (42,5) (43,7) (44,3) (45,7) (46,2) (47,4) (48,6) (49,2) (50,4)
+        (52,1) (53,2) (55,4) (56,3) (57,3) (58,1) (59,3) (60,2) (61,3)
+        (63,1) (64,1) (65,1) (71,2) (74,1) (75,1) (76,2) (78,1) (79,1)
+        (80,1) (81,1) (93,1) (94,1) (103,1)};
+    \end{loglogaxis}
+  \end{tikzpicture}
+  \caption{Distribuição de graus da rede (escalas logarítmicas). A maioria das
+    proteínas tem poucas interações, e poucas proteínas (\textit{hubs}) têm
+    dezenas.}
+  \label{fig:graus}
+\end{figure}
+
+\begin{table}[ht]
+  \centering
+  \caption{As dez proteínas de maior grau na rede (anotações do STRING
+    \cite{szklarczyk2025string}).}
+  \label{tab:hubs}
+  \small
+  \begin{tabular}{llrl}
+    \toprule
+    Identificador & Proteína & Grau & Função resumida \\
+    \midrule
+    4932.YBR247C & ENP1  & 103 & Processamento do pré-rRNA, subunidade 40S \\
+    4932.YMR116C & ASC1  &  94 & Ortólogo de RACK1, associado ao ribossomo \\
+    4932.YOR310C & NOP58 &  93 & Proteína nucleolar, maturação de rRNA \\
+    4932.YDR064W & RPS13 &  81 & Proteína da subunidade ribossomal 40S \\
+    4932.YJR123W & RPS5  &  80 & Proteína da subunidade ribossomal 40S \\
+    4932.YCR057C & PWP2  &  79 & Componente do pré-ribossomo 90S \\
+    4932.YPL146C & NOP53 &  78 & Biogênese da subunidade 60S \\
+    4932.YCL059C & KRR1  &  76 & Componente do processomo da subunidade menor \\
+    4932.YPL217C & BMS1  &  76 & GTPase da síntese das subunidades ribossomais \\
+    4932.YGR090W & UTP22 &  75 & Componente do processomo da subunidade menor \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\textbf{Coeficiente de agrupamento.} O coeficiente de agrupamento médio é
+0,481 e a transitividade global é 0,530: em média, quase metade dos pares de
+parceiros de uma proteína também interagem entre si. Esse valor é muito
+maior que o esperado em um grafo aleatório de mesma densidade, no qual o
+agrupamento seria próximo de 0,0027, e indica a presença de grupos densos,
+compatível com complexos proteicos.
+
+\textbf{Outras métricas.} A assortatividade de grau é positiva (0,411):
+proteínas muito conectadas tendem a interagir com outras muito conectadas,
+o que é esperado quando os \textit{hubs} pertencem aos mesmos grandes
+complexos. No maior componente, a distância média entre proteínas é de 6,37
+interações e o diâmetro é 17.
+
+\subsubsection{Comunidades identificadas}
+
+O Girvan--Newman removeu as 13.051 arestas e gerou uma hierarquia de 2.906
+partições, entre os 198 componentes iniciais e as 3.103 proteínas isoladas.
+A Figura~\ref{fig:modularidade} mostra a modularidade de cada partição. No
+início ($Q = 0{,}154$), o maior componente concentra quase toda a rede; as
+primeiras remoções separam rapidamente seus grandes módulos, e $Q$ passa de
+0,8 com cerca de 214 comunidades. A modularidade máxima, $Q = 0{,}8725$, é
+atingida após 72 divisões, com \textbf{270 comunidades}; a partir daí, as
+divisões passam a quebrar grupos coesos e $Q$ diminui.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[
+        width=0.85\linewidth, height=5.6cm,
+        xmode=log, log ticks with fixed point,
+        xtick={200,300,500,1000,2000,3000},
+        xlabel={Número de comunidades (escala logarítmica)},
+        ylabel={Modularidade $Q$},
+        ymin=-0.05, ymax=1,
+        grid=major, grid style={gray!20}]
+      \addplot[thick, blue!70!black] coordinates {
+        (198,0.1544) (202,0.2457) (206,0.6901) (210,0.7328) (214,0.8262)
+        (218,0.8318) (222,0.8376) (226,0.8456) (230,0.8502) (234,0.8519)
+        (238,0.8581) (246,0.8574) (254,0.8572) (262,0.8558) (266,0.8553)
+        (270,0.8725) (274,0.8710) (298,0.8606) (348,0.8525) (398,0.8443)
+        (448,0.8343) (498,0.8191) (548,0.8093) (598,0.7962) (648,0.7865)
+        (698,0.7745) (748,0.7596) (798,0.7442) (848,0.7280) (898,0.7077)
+        (948,0.6937) (998,0.6783) (1098,0.6300) (1198,0.5974)
+        (1298,0.5577) (1398,0.5143) (1498,0.4953) (1598,0.4404)
+        (1698,0.3655) (1798,0.3290) (1898,0.2932) (1998,0.2538)
+        (2098,0.2186) (2198,0.1824) (2298,0.1536) (2398,0.1276)
+        (2498,0.1043) (2598,0.0848) (2698,0.0630) (2798,0.0445)
+        (2898,0.0288) (2998,0.0120) (3098,-0.0004) (3103,-0.0009)};
+      \addplot[only marks, mark=*, mark size=2.5pt, red!75!black]
+        coordinates {(270,0.8725)};
+      \node[anchor=south west, font=\small, text=red!75!black]
+        at (axis cs:280,0.88) {máximo: 270 comunidades, $Q = 0{,}8725$};
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Modularidade das partições produzidas pelo Girvan--Newman. A
+    partição apresentada é a de modularidade máxima.}
+  \label{fig:modularidade}
+\end{figure}
+
+Na partição de modularidade máxima, 12.250 das 13.051 interações (93,9\%)
+ficam dentro das comunidades. Das 270 comunidades, 196 são componentes
+conexos que já estavam isolados na rede filtrada, em geral pares e trios de
+proteínas. As outras 74 resultam da divisão dos dois maiores componentes: 71
+vêm do componente de 2.424 proteínas e 3 do componente de 102 proteínas. O
+tamanho mediano é de 3 proteínas e o médio, de 11,5. A
+Tabela~\ref{tab:tamanhos} mostra a distribuição dos tamanhos: as 17
+comunidades com mais de 50 proteínas reúnem 1.561 proteínas, metade da rede.
+
+\begin{table}[ht]
+  \centering
+  \caption{Distribuição do tamanho das 270 comunidades da partição de
+    modularidade máxima.}
+  \label{tab:tamanhos}
+  \begin{tabular}{lrr}
+    \toprule
+    Tamanho (proteínas) & Comunidades & Proteínas \\
+    \midrule
+    2         & 129 & 258 \\
+    3 a 5     &  63 & 222 \\
+    6 a 10    &  25 & 193 \\
+    11 a 20   &  20 & 316 \\
+    21 a 50   &  16 & 553 \\
+    51 a 100  &  12 & 804 \\
+    101 a 175 &   5 & 757 \\
+    \midrule
+    Total     & 270 & 3.103 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\textbf{Análise dos agrupamentos.} Para verificar se as comunidades têm
+significado biológico, as doze maiores foram submetidas à análise de
+enriquecimento funcional do STRING \cite{szklarczyk2025string}, que compara
+as anotações das proteínas de cada comunidade (termos da \textit{Gene
+Ontology} e vias do KEGG) com as do genoma completo da levedura. A
+Tabela~\ref{tab:comunidades} apresenta, para cada comunidade, a proteína de
+maior grau interno e um termo representativo entre os mais enriquecidos.
+Todas as doze comunidades correspondem a processos ou complexos celulares
+bem definidos, com valores de FDR (taxa de descoberta falsa) muito baixos:
+
+\begin{table}[ht]
+  \centering
+  \caption{As doze maiores comunidades. ``Internas'': fração das interações
+    das proteínas da comunidade que ficam dentro dela. Termo: anotação
+    enriquecida (proteínas da comunidade com o termo / proteínas do genoma com
+    o termo) e FDR.}
+  \label{tab:comunidades}
+  \footnotesize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{rrrllrl}
+    \toprule
+    & Prot. & Internas & \textit{Hub} & Termo enriquecido & Prop. & FDR \\
+    \midrule
+    C1  & 175 & 89\% & ENP1  & Processomo da subunidade menor (GO)  & 79/85 & $4{,}1\times10^{-123}$ \\
+    C2  & 170 & 86\% & TAF14 & Complexos tipo SWI/SNF (GO)          & 58/61 & $1{,}5\times10^{-90}$ \\
+    C3  & 169 & 94\% & SMB1  & Spliceossomo (KEGG)                  & 67/75 & $1{,}5\times10^{-101}$ \\
+    C4  & 136 & 85\% & NOP53 & Precursor da subunidade maior (GO)   & 56/59 & $2{,}4\times10^{-93}$ \\
+    C5  & 107 & 82\% & CDC28 & Ciclo celular da levedura (KEGG)     & 57/130 & $2{,}8\times10^{-71}$ \\
+    C6  &  98 & 93\% & YKT6  & Complexo SNARE (GO)                  & 27/27 & $8{,}2\times10^{-49}$ \\
+    C7  &  90 & 83\% & POL30 & Reparo do DNA (GO)                   & 75/321 & $4{,}0\times10^{-83}$ \\
+    C8  &  73 & 90\% & LAS17 & Placa endocítica (GO)                & 39/60 & $1{,}2\times10^{-63}$ \\
+    C9  &  73 & 83\% & RPB5  & RNA polimerase (KEGG)                & 31/31 & $1{,}8\times10^{-62}$ \\
+    C10 &  66 & 92\% & RPN11 & Proteassomo (KEGG)                   & 36/36 & $9{,}6\times10^{-76}$ \\
+    C11 &  65 & 84\% & CDC42 & Via de sinalização MAPK (KEGG)       & 47/114 & $1{,}4\times10^{-70}$ \\
+    C12 &  63 & 88\% & DSN1  & Cinetócoro (GO)                      & 47/78 & $7{,}8\times10^{-82}$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{itemize}
+  \item \textbf{Biogênese do ribossomo (C1 e C4).} O algoritmo separou as
+    duas etapas da montagem do ribossomo: C1 reúne 79 das 85 proteínas
+    anotadas no processomo da subunidade menor (40S), e C4 reúne 56 das 59
+    proteínas do precursor da subunidade maior (60S). As proteínas
+    ribossomais estruturais de cada subunidade foram agrupadas com sua
+    respectiva maquinaria de montagem.
+  \item \textbf{Expressão gênica (C2, C3 e C9).} C2 contém os complexos de
+    remodelamento da cromatina (58 das 61 proteínas dos complexos do tipo
+    SWI/SNF) e fatores de transcrição basais; C9 contém as três RNA
+    polimerases, com todas as 31 proteínas da via ``RNA polimerase'' do KEGG
+    e todas as 17 subunidades da RNA polimerase III; e C3 reúne o
+    spliceossomo, responsável pelo processamento do mRNA.
+  \item \textbf{Ciclo celular e divisão (C5, C7 e C12).} C5 agrupa
+    reguladores do ciclo celular em torno da quinase CDC28, incluindo 15 das
+    16 proteínas anotadas no complexo promotor da anáfase; C7 reúne proteínas de
+    reparo e replicação do DNA em torno do PCNA (POL30); e C12 corresponde ao
+    cinetócoro, estrutura que liga os cromossomos ao fuso durante a divisão.
+  \item \textbf{Transporte, citoesqueleto e sinalização (C6, C8 e C11).} C6
+    contém todas as 27 proteínas anotadas no complexo SNARE, responsável
+    pela fusão de vesículas; C8 reúne as proteínas da placa cortical de
+    actina envolvidas na endocitose; e C11 agrupa a via de sinalização MAPK
+    em torno da GTPase CDC42.
+  \item \textbf{Degradação de proteínas (C10).} C10 contém as 36 proteínas
+    da via ``Proteassomo'' do KEGG, o complexo responsável pela degradação de
+    proteínas marcadas com ubiquitina.
+\end{itemize}
+
+Em todas as doze comunidades, entre 82\% e 94\% das interações de suas
+proteínas são internas, o que confirma que o algoritmo isolou regiões
+densas da rede, e não apenas grupos de proteínas próximas. As
+Figuras~\ref{fig:rede} e~\ref{fig:detalhe} mostram a visualização das
+comunidades com cores diferentes.
+
+\begin{figure}[ht]
+  \centering
+  % TODO: substituir pela captura da visualização completa (aplicação, rede
+  % Saccharomyces cerevisiae, escore >= 990, 270 comunidades). Exemplo:
+  % \includegraphics[width=\linewidth]{figuras/rede_completa.png}
+  \espacofigura{7cm}{Captura da visualização da rede completa:
+    \textit{S.~cerevisiae}, escore $\geq 990$, 270 comunidades, cada uma com
+    cor e contorno próprios.}
+  \caption{Rede de interações físicas de \scerv{} (escore $\geq 990$) com as 270
+    comunidades da partição de modularidade máxima. Cada cor e contorno
+    representa uma comunidade.}
+  \label{fig:rede}
+\end{figure}
+
+\begin{figure}[ht]
+  \centering
+  % TODO: substituir por uma ou mais capturas com uma comunidade destacada
+  % (clique na comunidade na lista da aplicação), por exemplo C10
+  % (proteassomo) e C9 (RNA polimerase). Exemplo:
+  % \includegraphics[width=0.48\linewidth]{figuras/comunidade_proteassomo.png}
+  \espacofigura{5.5cm}{Captura com uma comunidade destacada na aplicação,
+    por exemplo C10 (proteassomo) ou C9 (RNA polimerase).}
+  \caption{Detalhe de comunidades identificadas. Ao selecionar uma
+    comunidade, as demais ficam esmaecidas.}
+  \label{fig:detalhe}
+\end{figure}
+
+\subsection{Conclusão}
+
+O objetivo deste trabalho foi identificar comunidades na rede de interações
+físicas de proteínas de \scer{} com o algoritmo de Girvan--Newman
+\cite{girvan2002community}, a partir dos dados do STRING v12.5
+\cite{szklarczyk2025string}.
+
+\textbf{Estrutura da rede.} Restrita às interações de maior confiança, a
+rede é esparsa (densidade de 0,0027), tem distribuição de graus heterogênea,
+com \textit{hubs} concentrados na biogênese do ribossomo, e coeficiente de
+agrupamento elevado (0,481). Essas características indicam uma organização
+em grupos densos, ligados entre si por relativamente poucas interações.
+
+\textbf{Comunidades identificadas.} A partição de modularidade máxima tem 270
+comunidades, com $Q = 0{,}8725$ e 93,9\% das interações internas aos grupos.
+As maiores comunidades correspondem a maquinarias celulares conhecidas,
+como o processomo da subunidade menor, o precursor da subunidade maior, o
+spliceossomo, as RNA polimerases, o proteassomo, o complexo SNARE e o
+cinetócoro, e foram confirmadas por enriquecimento funcional com valores de
+FDR muito baixos.
+
+\textbf{Contribuição do Girvan--Newman.} O algoritmo recuperou esses
+complexos usando apenas a topologia da rede, sem nenhuma informação sobre a
+função das proteínas. A remoção das arestas de maior intermediação separou
+primeiro os grandes módulos do componente principal, como mostra o aumento
+rápido da modularidade nas primeiras divisões, e a hierarquia produzida
+permite analisar a rede em diferentes escalas.
+
+\textbf{Limitações.} O custo $O(m^2 n)$ do Girvan--Newman
+\cite{girvan2002community} impediu a análise da rede completa (177.374
+interações): foi necessário restringir a rede às interações com escore
+$\geq 990$, o que excluiu 2.698 proteínas e muitas interações reais de
+confiança moderada. Além disso, o método atribui cada proteína a uma única
+comunidade, enquanto proteínas multifuncionais participam de vários
+complexos; e a modularidade tem um limite de resolução, podendo juntar
+complexos pequenos em uma mesma comunidade. Quanto aos dados, as interações
+do STRING combinam evidências experimentais e predições, e a rede reflete o
+conhecimento atual, com mais interações descritas para processos mais
+estudados \cite{szklarczyk2025string}.
+
+\textbf{Trabalhos futuros.} Como continuidade, propõe-se: comparar o
+resultado com métodos de detecção de comunidades mais escaláveis, que
+permitam analisar a rede completa; usar o escore de confiança como peso das
+arestas; aplicar métodos que permitam comunidades sobrepostas; comparar as
+comunidades com catálogos de complexos proteicos curados; e investigar as
+proteínas de função desconhecida presentes em comunidades funcionalmente
+coerentes, como candidatas a participar dos processos correspondentes.
+
+% =====================================================================
+\bibliographystyle{sbc}
+\bibliography{referencias}
+
+\end{document}

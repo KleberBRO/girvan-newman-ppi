@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Ambientes virtuais
+.venv/
+venv/
+env/
+
+# IDE / sistema
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Arquivos do STRING descompactados (o .gz em data/ é versionado)
+data/*.txt
+
+# Saídas geradas
+*.html
+!girvan_newman_ppi/static/*.html
+.streamlit/secrets.toml

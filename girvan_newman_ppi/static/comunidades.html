@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Comunidades (Girvan-Newman)</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "Source Sans Pro", "Segoe UI", system-ui, sans-serif;
+    font-size: 14px;
+    color: #222;
+    background: #fff;
+  }
+  #controles {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    padding: 8px 10px;
+    margin-bottom: 8px;
+    background: #F3F6FA;
+    border-radius: 8px;
+  }
+  .grupo { display: flex; align-items: center; gap: 6px; }
+  button, input[type=text] {
+    font: inherit;
+    border: 1px solid #CBD3DC;
+    background: #fff;
+    border-radius: 6px;
+    padding: 4px 10px;
+  }
+  button { cursor: pointer; }
+  button:hover, input[type=text]:focus { border-color: #2A9D8F; outline: none; }
+  input[type=checkbox] { accent-color: #2A9D8F; }
+  label { cursor: pointer; user-select: none; }
+  #busca { width: 190px; }
+  #aviso { color: #B23A48; min-width: 1em; }
+  #resumo { margin-left: auto; color: #5A6673; }
+  #principal { display: flex; gap: 8px; }
+  #rede {
+    flex: 1;
+    min-width: 0;
+    height: var(--altura);
+    border: 1px solid #E3E7EC;
+    border-radius: 8px;
+  }
+  #painel {
+    width: 280px;
+    flex-shrink: 0;
+    height: var(--altura);
+    display: flex;
+    flex-direction: column;
+    border: 1px solid #E3E7EC;
+    border-radius: 8px;
+    background: #FBFCFD;
+  }
+  #painel h4 {
+    margin: 10px 12px 6px;
+    font-size: 13px;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+    color: #5A6673;
+  }
+  #selecao {
+    margin: 0 12px 6px;
+    padding: 6px 8px;
+    border-left: 3px solid #2A9D8F;
+    background: #EEF7F6;
+    border-radius: 0 4px 4px 0;
+    min-height: 2.6em;
+    overflow-wrap: anywhere;
+  }
+  #lista { list-style: none; margin: 0; padding: 0 6px 8px; overflow-y: auto; flex: 1; }
+  #lista li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 6px;
+    border-radius: 5px;
+    cursor: pointer;
+    font-variant-numeric: tabular-nums;
+  }
+  #lista li:hover { background: #EEF1F5; }
+  #lista li.ativa { background: #DDEFED; font-weight: 600; }
+  #lista li .num { margin-left: auto; color: #5A6673; font-weight: 400; }
+  #lista li.mais { cursor: default; color: #5A6673; }
+  .cor { width: 14px; height: 14px; border-radius: 4px; flex-shrink: 0; border: 1px solid rgba(0,0,0,.2); }
+  div.vis-tooltip {
+    position: absolute;
+    visibility: hidden;
+    padding: 6px 9px;
+    white-space: pre;
+    font-family: inherit;
+    font-size: 13px;
+    color: #222;
+    background: #fff;
+    border: 1px solid #CBD3DC;
+    border-radius: 6px;
+    box-shadow: 0 2px 8px rgba(0,0,0,.12);
+    pointer-events: none;
+    z-index: 5;
+  }
+</style>
+</head>
+<body>
+<div id="controles">
+  <div class="grupo">
+    <input id="busca" type="text" list="ids" placeholder="Buscar vértice pelo ID" autocomplete="off">
+    <datalist id="ids"></datalist>
+    <button id="buscar" title="Localizar o vértice e destacar sua comunidade">Localizar</button>
+    <span id="aviso"></span>
+  </div>
+  <div class="grupo">
+    <label><input id="contornos" type="checkbox" checked> Contornos</label>
+    <label><input id="entre" type="checkbox" checked> Arestas entre comunidades</label>
+  </div>
+  <button id="centralizar" title="Mostrar o grafo inteiro">Centralizar</button>
+  <span id="resumo"></span>
+</div>
+<div id="principal">
+  <div id="rede"></div>
+  <div id="painel">
+    <h4>Seleção</h4>
+    <div id="selecao">Clique em um vértice ou em uma comunidade da lista para destacá-la.</div>
+    <h4>Comunidades</h4>
+    <ul id="lista"></ul>
+  </div>
+</div>
+
+<script>/*__VIS_NETWORK_JS__*/</script>
+<script>
+(function () {
+  "use strict";
+
+  const DADOS = /*__DADOS_JSON__*/;
+  const CFG = /*__CONFIG_JSON__*/;
+
+  document.documentElement.style.setProperty("--altura", CFG.altura + "px");
+
+  const NOS = DADOS.nos;
+  const COMS = DADOS.comunidades;
+  const ARESTAS = DADOS.arestas; // lista plana [u0, v0, u1, v1, ...]
+  const n = NOS.length;
+  const m = ARESTAS.length / 2;
+
+  const X = new Float64Array(n), Y = new Float64Array(n), C = new Int32Array(n);
+  const indicePorId = new Map();
+  NOS.forEach((no, i) => { X[i] = no.x; Y[i] = no.y; C[i] = no.c; indicePorId.set(no.id, i); });
+
+  // ------------------------------------------------------------ cores
+  function rgb(hex) {
+    const v = parseInt(hex.slice(1), 16);
+    return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+  }
+  function misturar(hex, fracBranco) {
+    const [r, g, b] = rgb(hex);
+    const f = (c) => Math.round(c + (255 - c) * fracBranco);
+    return `rgb(${f(r)},${f(g)},${f(b)})`;
+  }
+  function escurecer(hex, frac) {
+    const [r, g, b] = rgb(hex);
+    const f = (c) => Math.round(c * (1 - frac));
+    return `rgb(${f(r)},${f(g)},${f(b)})`;
+  }
+  const COR_APAGADA = "#D9DEE4";
+  const estilos = COMS.map((c) => ({
+    preenchimento: misturar(c.cor, 0.86),
+    borda: misturar(c.cor, 0.55),
+    aresta: misturar(c.cor, 0.25),
+    no: c.cor,
+    bordaNo: escurecer(c.cor, 0.35),
+  }));
+
+  // Caixa envolvente de cada contorno, para não desenhar o que está fora da tela.
+  const caixas = COMS.map((c) => {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const [x, y] of c.casco) {
+      x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+    }
+    return [x0, y0, x1, y1];
+  });
+
+  // ------------------------------------------------------------ vis-network
+  function corDoNo(i, apagado) {
+    if (apagado) {
+      return { background: COR_APAGADA, border: "#C3CAD2",
+               highlight: { background: COR_APAGADA, border: "#8A949E" },
+               hover: { background: COR_APAGADA, border: "#8A949E" } };
+    }
+    const e = estilos[C[i]];
+    return { background: e.no, border: e.bordaNo,
+             highlight: { background: e.no, border: "#111" },
+             hover: { background: e.no, border: "#111" } };
+  }
+
+  function titulo(no) {
+    const com = COMS[no.c];
+    const linhas = [
+      `${CFG.rotuloVertice}: ${no.id}`,
+      `Comunidade ${no.c + 1} (${com.tamanho} ${com.tamanho === 1 ? "vértice" : "vértices"})`,
+      `Grau: ${no.g}`,
+    ];
+    if (no.info) linhas.push(no.info);
+    return linhas.join("\n");
+  }
+
+  const nodes = new vis.DataSet(NOS.map((no, i) => ({
+    id: no.id, x: no.x, y: no.y, title: titulo(no), color: corDoNo(i, false),
+  })));
+
+  const container = document.getElementById("rede");
+  const network = new vis.Network(container, { nodes, edges: new vis.DataSet([]) }, {
+    physics: false,
+    layout: { improvedLayout: false },
+    nodes: {
+      shape: "dot",
+      size: CFG.tamanhoNo,
+      borderWidth: 1,
+      borderWidthSelected: 2,
+      font: { size: 0 },
+    },
+    interaction: {
+      hover: true,
+      tooltipDelay: 80,
+      dragNodes: false,
+      hideEdgesOnDrag: false,
+      zoomSpeed: 0.8,
+    },
+  });
+
+  // ------------------------------------------------------------ desenho
+  let selecionada = -1;
+  let mostrarContornos = true;
+  let mostrarEntre = true;
+
+  function contorno(ctx, casco) {
+    ctx.beginPath();
+    ctx.moveTo(casco[0][0], casco[0][1]);
+    for (let k = 1; k < casco.length; k++) ctx.lineTo(casco[k][0], casco[k][1]);
+    if (casco.length === 1) ctx.lineTo(casco[0][0] + 0.01, casco[0][1]);
+    ctx.closePath();
+  }
+
+  // Contornos e arestas são desenhados antes dos vértices (atrás deles).
+  network.on("beforeDrawing", (ctx) => {
+    const escala = network.getScale();
+    const a = network.DOMtoCanvas({ x: 0, y: 0 });
+    const b = network.DOMtoCanvas({ x: container.clientWidth, y: container.clientHeight });
+    const folga = 60 / escala;
+    const x0 = a.x - folga, y0 = a.y - folga, x1 = b.x + folga, y1 = b.y + folga;
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+
+    if (mostrarContornos) {
+      // Envoltória "inflada": traço grosso arredondado + preenchimento.
+      const raio = CFG.tamanhoNo + 8;
+      for (let c = 0; c < COMS.length; c++) {
+        const cx = caixas[c];
+        if (cx[2] + raio < x0 || cx[0] - raio > x1 || cx[3] + raio < y0 || cx[1] - raio > y1) continue;
+        const apagada = selecionada >= 0 && selecionada !== c;
+        contorno(ctx, COMS[c].casco);
+        ctx.lineWidth = 2 * raio + 3 / escala;
+        ctx.strokeStyle = apagada ? "#E7EAEE" : estilos[c].borda;
+        ctx.stroke();
+        ctx.lineWidth = 2 * raio;
+        ctx.strokeStyle = ctx.fillStyle = apagada ? "#F4F6F8" : estilos[c].preenchimento;
+        ctx.stroke();
+        ctx.fill();
+      }
+    }
+
+    // Arestas agrupadas por cor: um único stroke() por grupo.
+    const grupos = new Map();
+    const largura = Math.max(0.6, Math.min(1.4, escala * 1.2)) / escala;
+    for (let e = 0; e < m; e++) {
+      const u = ARESTAS[2 * e], v = ARESTAS[2 * e + 1];
+      const xu = X[u], yu = Y[u], xv = X[v], yv = Y[v];
+      if ((xu < x0 && xv < x0) || (xu > x1 && xv > x1) || (yu < y0 && yv < y0) || (yu > y1 && yv > y1)) continue;
+      let cor;
+      if (C[u] === C[v]) {
+        cor = selecionada >= 0 && selecionada !== C[u] ? COR_APAGADA : estilos[C[u]].aresta;
+      } else {
+        if (!mostrarEntre) continue;
+        cor = selecionada >= 0 && selecionada !== C[u] && selecionada !== C[v]
+          ? "rgba(200,206,212,0.35)" : "rgba(120,130,140,0.45)";
+      }
+      let path = grupos.get(cor);
+      if (!path) { path = new Path2D(); grupos.set(cor, path); }
+      path.moveTo(xu, yu);
+      path.lineTo(xv, yv);
+    }
+    ctx.lineWidth = largura;
+    for (const [cor, path] of grupos) {
+      ctx.strokeStyle = cor;
+      ctx.stroke(path);
+    }
+  });
+
+  // ------------------------------------------------------------ seleção
+  const lista = document.getElementById("lista");
+  const selecao = document.getElementById("selecao");
+  const LIMITE_LISTA = 400;
+  const itens = [];
+
+  COMS.forEach((c, i) => {
+    if (i >= LIMITE_LISTA) return;
+    const li = document.createElement("li");
+    li.innerHTML = `<span class="cor"></span><span>Comunidade ${i + 1}</span><span class="num"></span>`;
+    li.querySelector(".cor").style.background = c.cor;
+    li.querySelector(".num").textContent = c.tamanho;
+    li.title = `${c.tamanho} vértices · ${c.internas} arestas internas`;
+    li.addEventListener("click", () => selecionar(selecionada === i ? -1 : i, true));
+    lista.appendChild(li);
+    itens.push(li);
+  });
+  if (COMS.length > LIMITE_LISTA) {
+    const li = document.createElement("li");
+    li.className = "mais";
+    li.textContent = `… e mais ${COMS.length - LIMITE_LISTA} comunidades menores`;
+    lista.appendChild(li);
+  }
+
+  function aplicarCores() {
+    const corpo = network.body && network.body.nodes;
+    for (let i = 0; i < n; i++) {
+      const cor = corDoNo(i, selecionada >= 0 && C[i] !== selecionada);
+      const no = corpo && corpo[NOS[i].id];
+      if (no) no.setOptions({ color: cor });
+    }
+    if (!corpo) nodes.update(NOS.map((no, i) => ({ id: no.id, color: corDoNo(i, selecionada >= 0 && C[i] !== selecionada) })));
+    network.redraw();
+  }
+
+  function selecionar(c, enquadrar) {
+    selecionada = c;
+    itens.forEach((li, i) => li.classList.toggle("ativa", i === c));
+    if (c < 0) {
+      selecao.textContent = "Clique em um vértice ou em uma comunidade da lista para destacá-la.";
+    } else {
+      const com = COMS[c];
+      const externas = contarExternas(c);
+      selecao.innerHTML = "";
+      const linhas = [
+        `Comunidade ${c + 1}`,
+        `${com.tamanho} ${com.tamanho === 1 ? "vértice" : "vértices"}`,
+        `${com.internas} arestas internas · ${externas} para outras comunidades`,
+      ];
+      linhas.forEach((t, k) => {
+        const d = document.createElement("div");
+        d.textContent = t;
+        if (k === 0) d.style.fontWeight = "600";
+        selecao.appendChild(d);
+      });
+      if (itens[c]) itens[c].scrollIntoView({ block: "nearest" });
+      if (enquadrar) {
+        const ids = [];
+        for (let i = 0; i < n; i++) if (C[i] === c) ids.push(NOS[i].id);
+        network.fit({ nodes: ids, animation: { duration: 400, easingFunction: "easeInOutQuad" } });
+      }
+    }
+    aplicarCores();
+  }
+
+  function contarExternas(c) {
+    let total = 0;
+    for (let e = 0; e < m; e++) {
+      const cu = C[ARESTAS[2 * e]], cv = C[ARESTAS[2 * e + 1]];
+      if (cu !== cv && (cu === c || cv === c)) total++;
+    }
+    return total;
+  }
+
+  network.on("click", (p) => {
+    if (p.nodes.length) {
+      const i = indicePorId.get(String(p.nodes[0]));
+      if (C[i] !== selecionada) selecionar(C[i], false);
+    } else {
+      selecionar(-1, false);
+    }
+  });
+
+  // ------------------------------------------------------------ controles
+  const datalist = document.getElementById("ids");
+  if (n <= 5000) {
+    const frag = document.createDocumentFragment();
+    NOS.map((no) => no.id).sort().forEach((id) => {
+      const op = document.createElement("option");
+      op.value = id;
+      frag.appendChild(op);
+    });
+    datalist.appendChild(frag);
+  }
+
+  const busca = document.getElementById("busca");
+  const aviso = document.getElementById("aviso");
+  function localizar() {
+    const id = busca.value.trim();
+    const i = indicePorId.get(id);
+    if (i === undefined) {
+      aviso.textContent = id ? "não encontrado" : "";
+      return;
+    }
+    aviso.textContent = "";
+    selecionar(C[i], false);
+    network.selectNodes([id]);
+    network.focus(id, { scale: Math.max(network.getScale(), 1.2), animation: { duration: 400 } });
+  }
+  document.getElementById("buscar").addEventListener("click", localizar);
+  busca.addEventListener("keydown", (ev) => { if (ev.key === "Enter") localizar(); });
+
+  document.getElementById("contornos").addEventListener("change", (ev) => {
+    mostrarContornos = ev.target.checked;
+    network.redraw();
+  });
+  document.getElementById("entre").addEventListener("change", (ev) => {
+    mostrarEntre = ev.target.checked;
+    network.redraw();
+  });
+  document.getElementById("centralizar").addEventListener("click", () => {
+    network.fit({ animation: { duration: 400 } });
+  });
+
+  document.getElementById("resumo").textContent =
+    `${n.toLocaleString("pt-BR")} vértices · ${m.toLocaleString("pt-BR")} arestas · ` +
+    `${COMS.length.toLocaleString("pt-BR")} comunidades`;
+
+  network.fit();
+  network.once("afterDrawing", () => network.fit());
+})();
+</script>
+</body>
+</html>
